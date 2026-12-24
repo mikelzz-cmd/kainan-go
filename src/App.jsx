@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
-import { cuisines, tags, shops, deals } from "./data/shops"
-import { primary, outline, input } from "./components/styles"
+import { cuisines, tags, shops, deals } from "./data/Shops.js";
+import { primary, outline, input } from "./components/styles.js";
 import Picture from "./components/Picture"
 import Dialog from "./components/Dialog"
 import Banner from "./components/Banner"
