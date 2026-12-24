@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { tags } from "../data/shops"
+import { tags } from "../data/Shops"
 import Picture from "./Picture"
 import Dialog from "./Dialog"
 import Reviews from "./Reviews"
