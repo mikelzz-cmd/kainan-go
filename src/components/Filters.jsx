@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { allCuisines } from "../data/Shops"
+import { allCuisines } from "../data/shops"
 
 export default function Filters({ sort, setSort, topOnly, setTopOnly, voucherOnly, setVoucherOnly, picked, toggle }) {
   const [cuisineSearch, setCuisineSearch] = useState("")
