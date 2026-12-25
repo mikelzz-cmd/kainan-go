@@ -61,7 +61,7 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
     try {
       if (rememberTip) localStorage.setItem("tip", tip)
     } catch { /* naka-block ang storage */ }
-    onPlaceOrder(total)
+    onPlaceOrder(total, position)
   }
 
   const placeButton = (
@@ -186,7 +186,10 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
                   <button aria-label={`Decrease ${item.name}`} onClick={() => onChange(item.id, -1)} className="h-7 w-7 rounded-full border">−</button>
                   <span>{item.qty}</span>
                   <button aria-label={`Increase ${item.name}`} onClick={() => onChange(item.id, 1)} className="h-7 w-7 rounded-full border">+</button>
-                  <span className="flex-1">{item.name}</span>
+                  <span className="min-w-0 flex-1">
+                    {item.name}
+                    {item.options && <span className="block text-xs text-zinc-500">{item.options}</span>}
+                  </span>
                   <span>{peso(item.price * item.qty)}</span>
                 </div>
               ))}

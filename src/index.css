@@ -1,15 +1,21 @@
-@import url("https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700;800&display=swap");
 @import "tailwindcss";
 
+/* Kulay ng KainanGo: dahon ng saging, calamansi, at kanin */
 @theme {
-  --color-brand: #c2410c;
-  --color-tint: #ffedd5;
-  --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;
+  --color-brand: #14603f;
+  --color-tint: #e4f1e8;
+  --color-leaf: #0f3d2a;
+  --color-calamansi: #f5c84b;
+  --color-rice: #f7f8f4;
+  --color-ink: #17211c;
+  --font-sans: "Figtree", system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque", "Figtree", system-ui, sans-serif;
 }
 
 body {
   margin: 0;
-  color: #27272a;
+  color: var(--color-ink);
   font-family: var(--font-sans);
 }
 
@@ -19,5 +25,18 @@ button {
 
 h1,
 h2 {
+  font-family: var(--font-display);
   letter-spacing: -0.02em;
+}
+
+:focus-visible {
+  outline: 3px solid #d99a06;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
 }

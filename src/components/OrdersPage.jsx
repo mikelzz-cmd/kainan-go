@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { primary, outline } from "./styles"
+import { stageOf } from "./TrackingPage"
 
 const peso = (amount) => `₱${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
 const icon = { viewBox: "0 0 24 24", className: "h-6 w-6", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }
@@ -21,27 +22,26 @@ function pick(shops, pattern) {
   return [...found.values()]
 }
 
-export default function OrdersPage({ userMenu, count, shops, orders, onHome, onCart, onReorder, onOpenShop }) {
+export default function OrdersPage({ userMenu, count, shops, orders, onHome, onCart, onReorder, onOpenShop, onTrack }) {
   const [filter, setFilter] = useState("All")
   const [now, setNow] = useState(Date.now())
 
   useEffect(() => {
     window.scrollTo(0, 0)
-    const timer = setInterval(() => setNow(Date.now()), 15000)
+    const timer = setInterval(() => setNow(Date.now()), 3000)
     return () => clearInterval(timer)
   }, [])
 
   // DEMO: ang status ay base lang sa oras na lumipas, hindi totoong tracking
   const withStatus = orders.map((order) => {
     const minutes = shops.find((shop) => shop.id === order.shopId)?.time ?? 30
-    const progress = (now - order.id) / (minutes * 60000)
-    const pickup = order.mode === "Pick-up"
-    const status = progress >= 1 ? null : progress < 0.6 ? "Preparing your order" : pickup ? "Ready for pick-up soon" : "On the way"
+    const { progress, label } = stageOf(order, now)
+    const status = progress >= 1 ? null : label
     return { ...order, status, progress, eta: Math.max(1, Math.ceil(minutes * (1 - progress))) }
   })
   const active = withStatus.filter((order) => order.status)
   const past = withStatus.filter((order) => !order.status && (filter === "All" || (order.mode ?? "Delivery") === filter))
-  const summary = (order) => order.items.map((item) => `${item.qty}× ${item.name}`).join(", ")
+  const summary = (order) => order.items.map((item) => `${item.qty}× ${item.name}${item.options ? ` (${item.options})` : ""}`).join(", ")
 
   return (
     <div className="min-h-screen bg-zinc-50">
@@ -67,6 +67,7 @@ export default function OrdersPage({ userMenu, count, shops, orders, onHome, onC
               <div className="h-full bg-brand" style={{ width: `${Math.max(5, order.progress * 100)}%` }} />
             </div>
             <p className="mt-2 text-xs text-zinc-500">Demo status only. No rider is really coming.</p>
+            <button onClick={() => onTrack(order.id)} className={`${primary} mt-4 w-full`}>Track order</button>
           </div>
         ))}
 

@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState } from "react"
-import { tags } from "../data/Shops"
-import Picture from "./Picture"
+import { tags } from "../data/shops"
+import Picture, { PhotoCredits } from "./Picture"
 import Dialog from "./Dialog"
 import Reviews from "./Reviews"
+import ItemDialog from "./ItemDialog"
 import { AddressButton } from "./UserMenu"
 import { primary, outline } from "./styles"
 
 const peso = (amount) => `₱${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
 
+// Sample na discount sa lahat ng item (porsyento). Gawing 0 kung ayaw mo ng discount.
+export const DEAL = 15
+const discounted = (price) => Math.round(price * (100 - DEAL)) / 100
+const icon = { viewBox: "0 0 24 24", className: "h-5 w-5 shrink-0", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }
+const bag = "M6 8h12l1 13H5L6 8ZM9 10V6a3 3 0 0 1 6 0v4"
+const percent = "M19 5 5 19M7.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM16.500 18a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"
+
 // Sample na paglalarawan ayon sa uri ng pagkain. Palitan ng totoo.
 const descriptions = [
+  [/^(paa|pecho)|inasal/i, "Chargrilled chicken with a smoky inasal marinade."],
   [/milk tea|green tea/i, "Freshly shaken and served cold. A good partner for any meal."],
   [/latte|coffee|macchiato|mocha|frappuccino/i, "Made to order with espresso and milk."],
   [/iced tea|lemonade/i, "A cold, refreshing drink."],
@@ -40,13 +49,12 @@ function sectionsFor(shop) {
     const groups = new Map()
     for (const [name, price, category] of shop.items) {
       if (!groups.has(category)) groups.set(category, [])
-      groups.get(category).push({ name, price, was: price, image: name, text: "" })
+      groups.get(category).push({ name, price: discounted(price), was: price, image: name, text: describe(name) })
     }
     return [...groups]
   }
 
-  // Sample discount: 25% off sa unang dalawang item
-  const all = shop.items.map(([name, was], i) => ({ name, was, price: i < 2 ? Math.round(was * 75) / 100 : was, image: name, text: describe(name) }))
+  const all = shop.items.map(([name, was]) => ({ name, was, price: discounted(was), image: name, text: describe(name) }))
   const [a, b, c, d] = all
   return [
     ["Duo Saver", [combo("Duo Saver", [a, b])]],
@@ -58,13 +66,22 @@ function sectionsFor(shop) {
   ].filter(([, items]) => items.length)
 }
 
-export default function ShopPage({ shop, banner, mode, setMode, cart, count, subtotal, baseFee, fee, serviceFee, saved, address, user, userMenu, onPickAddress, favorite, onFavorite, onAdd, onChange, onBack, onLogin, onSignup, onCart, onCheckout }) {
+// Hanggang 3 panghimagas, inumin, o side mula sa parehong kainan
+function extrasFor(sections, chosen) {
+  const all = sections.flatMap(([, items]) => items)
+  const side = all.filter((item, index) => item.name !== chosen.name && all.findIndex((other) => other.name === item.name) === index && (isDrink(item.name) || isSweet(item.name) || /fries|sundae|float/i.test(item.name)))
+  return side.sort((a, b) => a.price - b.price).slice(0, 3)
+}
+
+export default function ShopPage({ shop, banner, mode, setMode, cart, count, subtotal, baseFee, fee, serviceFee, saved, address, user, userMenu, onPickAddress, favorite, onFavorite, onAdd, onChange, onBack, onLogin, onSignup, onCart, onCheckout, onSearch, onPro }) {
   const sections = sectionsFor(shop)
   const [search, setSearch] = useState("")
   const [active, setActive] = useState(sections[0][0])
   const [info, setInfo] = useState(null) // "info" | "group"
   const [noLogo, setNoLogo] = useState(false)
   const [cutlery, setCutlery] = useState(false)
+  const [chosen, setChosen] = useState(null) // item na pinipilian ng options
+  const [everywhere, setEverywhere] = useState("") // search sa buong KainanGo
   const tabs = useRef(null)
   const query = search.trim().toLowerCase()
   const shown = sections.map(([title, items]) => [title, items.filter((item) => item.name.toLowerCase().includes(query))]).filter(([, items]) => items.length)
@@ -96,8 +113,15 @@ export default function ShopPage({ shop, banner, mode, setMode, cart, count, sub
       <header className="sticky top-0 z-30 border-b border-zinc-100 bg-white">
         <div className="mx-auto flex h-[72px] max-w-6xl items-center gap-3 px-5">
           <button onClick={onBack} className="text-2xl font-extrabold text-brand">KainanGo</button>
-          <AddressButton address={address} onClick={onPickAddress} className="hidden flex-1 md:flex" />
-          <span className="hidden shrink-0 rounded-lg bg-zinc-100 px-3 py-2 text-sm lg:block">{mode === "Delivery" ? "Standard" : "Ready in"} ({shop.time}–{shop.time + 15} mins)</span>
+          <AddressButton address={address} onClick={onPickAddress} className="hidden max-w-xs md:flex" />
+          <span className="hidden shrink-0 items-center gap-2 rounded-lg bg-zinc-100 px-3 py-2 text-sm font-bold xl:flex">
+            <svg {...icon}><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2" /></svg>
+            {shop.time}–{shop.time + 15} mins
+          </span>
+          <form onSubmit={(e) => { e.preventDefault(); if (everywhere.trim()) onSearch(everywhere.trim()) }} className="hidden min-w-0 flex-1 items-center gap-2 rounded-full bg-zinc-100 px-4 lg:flex">
+            <svg {...icon}><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" /></svg>
+            <input type="search" aria-label="Search in KainanGo" placeholder="Search in KainanGo" value={everywhere} onChange={(e) => setEverywhere(e.target.value)} className="w-full min-w-0 bg-transparent py-2.5 outline-none" />
+          </form>
           <div className="ml-auto flex items-center gap-2">
             {userMenu}
             {!user && (
@@ -126,40 +150,55 @@ export default function ShopPage({ shop, banner, mode, setMode, cart, count, sub
           <span className="text-zinc-500">{shop.name}</span>
         </nav>
 
-        <div className="mt-5 flex flex-wrap items-start gap-6">
-          <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-zinc-100 p-3 text-center sm:h-48 sm:w-48">
+        <div className="mt-5 flex flex-wrap items-end gap-6">
+          <div className="flex h-32 w-32 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-zinc-100 sm:h-48 sm:w-48">
             {noLogo
-              ? <span className="text-2xl font-extrabold text-brand">{shop.name}</span>
-              : <img src={logo} alt={`${shop.name} logo`} onError={() => setNoLogo(true)} className="max-h-full max-w-full object-contain" />}
+              ? <Picture name={shop.name} kind={shop.cuisine} className="h-full w-full" />
+              : <img src={logo} alt={`${shop.name} logo`} onError={() => setNoLogo(true)} className="max-h-full max-w-full object-contain p-3" />}
           </div>
           <div className="min-w-0 flex-1 basis-64">
             <p className="text-zinc-500">{categories.join(" · ")}</p>
-            <div className="mt-2 flex items-center gap-3">
-              <h1 className="text-3xl font-extrabold md:text-4xl">{shop.name}</h1>
-              <button onClick={onFavorite} aria-pressed={favorite} aria-label="Add to favorites" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-zinc-200 text-2xl text-brand">{favorite ? "♥" : "♡"}</button>
-            </div>
-            <p className="mt-3">
-              <span className="font-semibold text-brand">{mode === "Delivery" ? `₱${shop.fee} delivery` : "Pick-up, no fee"}</span>
-              <span className="text-zinc-500"> · {shop.time} min · {shop.km} km</span>
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-5 font-semibold">
-              <span>★ {shop.rating}/5</span>
-              <button onClick={() => document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth" })} className="underline">See reviews</button>
-              <button onClick={() => setInfo("info")} className="underline">More info</button>
+            <h1 className="mt-2 text-3xl font-extrabold md:text-4xl">{shop.name}</h1>
+            <p className="mt-3 text-sm font-bold">No min. order</p>
+            <div className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 font-bold">
+              <span><span className="text-amber-500">★</span> {shop.rating}/5</span>
+              <button onClick={() => document.getElementById("reviews")?.scrollIntoView({ behavior: "smooth" })}>See reviews</button>
+              <button onClick={() => setInfo("info")} className="flex items-center gap-2"><svg {...icon}><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01" /></svg>More info</button>
             </div>
           </div>
-          <button onClick={() => setInfo("group")} className={`${outline} self-end`}>Start group order</button>
+          <div className="flex flex-wrap gap-3">
+            <button onClick={() => setInfo("group")} className={`${outline} flex items-center gap-3 py-3`}>
+              <svg {...icon}><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 3a4 4 0 0 1 0 8M19 15.500c2 1 3 3 3 5.500" /></svg>
+              Start group order
+            </button>
+            <button onClick={onFavorite} aria-pressed={favorite} aria-label="Add to favorites" className={`${outline} flex items-center gap-3 py-3`}>
+              <svg {...icon} fill={favorite ? "currentColor" : "none"} className={`h-5 w-5 ${favorite ? "text-brand" : ""}`}><path d="M12 20S4 15 4 9a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 9c0 6-8 11-8 11Z" /></svg>
+              {favorite ? "Saved" : "Add to favorites"}
+            </button>
+          </div>
         </div>
+        <p className="mt-6 text-sm">
+          {mode === "Delivery" ? `₱${shop.fee} delivery` : "Pick-up, no fee"} · {shop.km} km away ·{" "}
+          <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${shop.name} ${address || "Quezon City"}`)}`} target="_blank" rel="noreferrer" className="font-bold text-brand underline underline-offset-4">Open in Maps</a>
+        </p>
+      </div>
 
-        {!shop.items[0]?.[2] && (
-          <>
-            <h2 className="mt-10 text-2xl font-extrabold">Available deals</h2>
-            <div className="mt-4 max-w-sm rounded-xl bg-zinc-800 p-5 text-white">
-              <p className="font-bold">Bundle and save 10%</p>
-              <p className="mt-1 text-sm text-white/80">Choose a Duo Saver or Promo item below.</p>
-            </div>
-          </>
-        )}
+      <div className="border-t border-zinc-200">
+        <div className="mx-auto max-w-6xl px-5 py-10">
+          <h2 className="text-2xl font-extrabold">Available deals</h2>
+          <div className="mt-4 grid gap-5 sm:grid-cols-[repeat(2,minmax(0,350px))]">
+            {[
+              ["bg-zinc-800 text-white", "Member deals", "Join KainanPro for free delivery and more", onPro],
+              ...(DEAL ? [["bg-tint text-brand", `${DEAL}% off`, "Valid for all items. Auto applied", () => go(sections[0][0])]] : []),
+            ].map(([color, title, text, action]) => (
+              <button key={title} onClick={action} className={`relative min-h-32 overflow-hidden rounded-xl p-4 text-left ${color}`}>
+                <span className="flex items-center gap-2 font-extrabold"><svg {...icon}><path d={percent} /></svg>{title}</span>
+                <span className={`mt-2 block max-w-64 text-sm ${color.includes("tint") ? "text-zinc-800" : ""}`}>{text}</span>
+                <svg {...icon} className="absolute -bottom-4 -right-3 h-20 w-20 opacity-20"><path d={percent} /></svg>
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       <div className="sticky top-[72px] z-20 bg-white shadow-md">
@@ -185,9 +224,9 @@ export default function ShopPage({ shop, banner, mode, setMode, cart, count, sub
               <h2 className="mb-4 text-2xl font-extrabold">{title}</h2>
               <div className="grid gap-4 md:grid-cols-2">
                 {items.map((item) => {
-                  const qty = mine.find((entry) => entry.name === item.name)?.qty
+                  const qty = mine.filter((entry) => entry.name === item.name).reduce((sum, entry) => sum + entry.qty, 0)
                   return (
-                    <button key={item.name} onClick={() => onAdd(shop, item.name, item.price, item.was, item.image)} disabled={deliveryOff} aria-label={`Add ${item.name}, ${peso(item.price)}`} className="flex gap-3 rounded-xl border border-zinc-200 p-4 text-left hover:border-zinc-400 hover:shadow-md disabled:opacity-50">
+                    <button key={item.name} onClick={() => setChosen(item)} disabled={deliveryOff} aria-label={`Add ${item.name}, ${peso(item.price)}`} className="flex gap-3 rounded-xl border border-zinc-200 p-4 text-left hover:border-zinc-400 hover:shadow-md disabled:opacity-50">
                       <span className="min-w-0 flex-1">
                         <span className="block font-bold">{item.name}</span>
                         <span className="mt-1 block">
@@ -198,8 +237,8 @@ export default function ShopPage({ shop, banner, mode, setMode, cart, count, sub
                       </span>
                       <span className="relative h-32 w-32 shrink-0">
                         <Picture name={item.image} className="h-full w-full rounded-lg text-xs" />
-                        <span className="absolute bottom-2 right-2 flex h-9 min-w-9 items-center justify-center rounded-full bg-white px-2 text-xl font-semibold shadow-lg">
-                          {qty ? <span className="text-base text-brand">{qty}</span> : "+"}
+                        <span className={`absolute bottom-2 right-2 flex h-9 min-w-9 items-center justify-center rounded-full px-2 text-xl font-semibold shadow-lg ${qty ? "bg-zinc-800 text-white" : "bg-white"}`}>
+                          {qty ? <span className="text-base">{qty}</span> : "+"}
                         </span>
                       </span>
                     </button>
@@ -208,26 +247,34 @@ export default function ShopPage({ shop, banner, mode, setMode, cart, count, sub
               </div>
             </section>
           ))}
+          <PhotoCredits />
         </main>
 
         <aside className="hidden lg:block">
           <div className="sticky top-[150px] max-h-[calc(100vh-170px)] overflow-y-auto rounded-xl border border-zinc-200 p-5">
             <div className="grid grid-cols-2 rounded-lg bg-zinc-100 p-1">
               {["Delivery", "Pick-up"].map((tab) => (
-                <button key={tab} onClick={() => setMode(tab)} aria-pressed={mode === tab} className={`rounded-md py-2 font-semibold ${mode === tab ? "bg-white shadow" : "text-zinc-500"}`}>{tab}</button>
+                <button key={tab} onClick={() => setMode(tab)} aria-pressed={mode === tab} className={`relative rounded-md py-3 font-semibold ${mode === tab ? "bg-white shadow" : "text-zinc-500"}`}>
+                  {tab}
+                  {tab === "Pick-up" && shop.pickup && <span className="absolute -top-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-tint px-2 text-xs font-bold text-brand">No fee</span>}
+                </button>
               ))}
             </div>
             {deliveryOff && <p className="mt-3 text-sm text-brand">Pick-up is not available here.</p>}
             {cart.length === 0 ? (
-              <p className="py-10 text-center text-zinc-500">Your cart is empty. Add an item to start your order.</p>
+              <div className="py-10 text-center">
+                <span className="mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-tint text-brand"><svg {...icon} strokeWidth={1.5} className="h-12 w-12"><path d={bag} /></svg></span>
+                <p className="mt-5 text-xl font-extrabold">Hungry?</p>
+                <p className="mx-auto mt-2 max-w-56">You haven't added anything to your cart!</p>
+              </div>
             ) : (
               <div className="mt-4">
-                {cart[0].shopId !== shop.id && <p className="mb-3 text-sm text-zinc-500">These items are from another restaurant. Adding here starts a new cart.</p>}
                 {cart.map((item) => (
                   <div key={item.id} className="flex gap-3 border-b border-zinc-200 py-3 text-sm">
                     <Picture key={item.id} name={item.image ?? item.name} className="h-14 w-14 shrink-0 rounded-lg text-[8px]" />
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold">{item.name}</p>
+                      {item.options && <p className="mt-0.5 text-xs text-zinc-500">{item.options}</p>}
                       <div className="mt-2 flex items-center justify-between gap-2">
                         <span className="font-semibold">{peso(item.price * item.qty)}</span>
                         <span className="flex items-center gap-2 rounded-full border border-zinc-200 px-1 py-1">
@@ -264,20 +311,32 @@ export default function ShopPage({ shop, banner, mode, setMode, cart, count, sub
               </div>
             )}
             <div className="sticky -bottom-5 -mx-5 -mb-5 border-t border-zinc-200 bg-white p-5">
-              <p className="flex justify-between text-lg font-bold"><span>Total</span><span className={saved > 0 ? "text-brand" : ""}>{peso(subtotal + fee + serviceFee)}</span></p>
+              <p className="flex justify-between text-lg font-bold"><span>Total <span className="text-xs font-normal text-zinc-500">(incl. fees)</span></span><span className={saved > 0 ? "text-brand" : ""}>{peso(subtotal + fee + serviceFee)}</span></p>
               {saved > 0 && <p className="text-right text-sm text-zinc-400"><s>{peso(subtotal + fee + serviceFee + saved)}</s></p>}
+              {cart.length > 0 && <button onClick={onCart} className="mt-1 text-sm font-bold underline underline-offset-4">See summary</button>}
               <button onClick={onCheckout} disabled={cart.length === 0} className={`${primary} mt-3 w-full disabled:opacity-40`}>Review payment and address</button>
             </div>
           </div>
         </aside>
       </div>
 
-      {count > 0 && (
+      {cart.length > 0 && (
         <button onClick={onCart} className="fixed inset-x-4 bottom-4 z-30 flex justify-between rounded-xl bg-brand px-5 py-4 font-bold text-white shadow-lg lg:hidden">
-          <span>View cart ({count})</span><span>{peso(subtotal + fee + serviceFee)}</span>
+          <span>View cart ({cart.reduce((sum, item) => sum + item.qty, 0)})</span><span>{peso(subtotal + fee + serviceFee)}</span>
         </button>
       )}
 
+      {chosen && (
+        <ItemDialog
+          item={chosen} deal={DEAL} onClose={() => setChosen(null)}
+          suggestions={extrasFor(sections, chosen)}
+          onAdd={({ price, was, options, qty, others }) => {
+            onAdd(shop, chosen.name, price, was, chosen.image, options, qty)
+            others.forEach((entry) => onAdd(shop, entry.name, entry.price, entry.was, entry.image))
+            setChosen(null)
+          }}
+        />
+      )}
       {info === "info" && (
         <Dialog title={shop.name} onClose={() => setInfo(null)}>
           <p>{categories.join(", ")}</p>

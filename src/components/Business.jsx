@@ -112,7 +112,7 @@ export default function Business({ onBack }) {
           <h2 className={heading}>Treat your team to popular restaurants</h2>
           <div className="mt-8 grid grid-cols-2 gap-5 md:grid-cols-4">
             {featured.map((name) => (
-              <div key={name} className="flex h-40 items-center justify-center rounded-xl bg-white p-4 text-2xl font-extrabold shadow-sm">{name}</div>
+              <div key={name} className="flex h-40 items-center justify-center rounded-xl bg-white p-4 text-2xl font-extrabold shadow-sm"><Logo name={name} /></div>
             ))}
           </div>
         </div>
@@ -183,4 +183,12 @@ function Dashboard() {
       ))}
     </div>
   )
+}
+
+// Ilagay ang logo files sa public/images/logos/, hal. jollibee.png. Pangalan muna kapag wala pa.
+function Logo({ name }) {
+  const [missing, setMissing] = useState(false)
+  const file = name.toLowerCase().replaceAll("'", "").replaceAll(" ", "-")
+  if (missing) return name
+  return <img src={`/images/logos/${file}.png`} alt={name} onError={() => setMissing(true)} className="max-h-full max-w-full object-contain" />
 }

@@ -1,10 +1,8 @@
-import { useRef, useState } from "react"
-import { cuisines, tags, shops, deals } from "./data/Shops.js";
-import { primary, outline, input } from "./components/styles.js";
-import Picture from "./components/Picture"
+import { useEffect, useState } from "react"
+import { tags, shops } from "./data/shops"
+import { primary, input } from "./components/styles"
 import Dialog from "./components/Dialog"
 import Banner from "./components/Banner"
-import Filters from "./components/Filters"
 import ShopPage from "./components/ShopPage"
 import CartDialog from "./components/CartDialog"
 import Checkout from "./components/Checkout"
@@ -15,29 +13,37 @@ import ProfilePage from "./components/ProfilePage"
 import VouchersPage, { discountOf, myVouchers } from "./components/VouchersPage"
 import Footer from "./components/Footer"
 import LocationPicker from "./components/LocationPicker"
-import UserMenu, { AddressButton } from "./components/UserMenu"
+import UserMenu from "./components/UserMenu"
+import Home from "./components/Home"
+import TrackingPage, { progressOf } from "./components/TrackingPage"
 import Business from "./components/Business"
 import Partner from "./components/Partner"
 
-// Background photos (Unsplash). Puwedeng palitan ng sarili mo, hal. "/images/hero.jpg"
-const photo = (id, width) => `https://images.unsplash.com/photo-${id}?w=${width}&fit=crop&q=80`
-const heroPhoto = photo("1504674900247-0877df9cc836", 2000)
-const dealPhotos = ["1626082927389-6cd097cdc6ec", "1568901346375-23c9450c58cd", "1513104890138-7c749659a591"]
+// useState na naka-save sa browser, kaya hindi nawawala pag ni-refresh
+function useSaved(key, initial) {
+  const [value, setValue] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(key)) ?? initial } catch { return initial }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* puno o naka-block ang storage */ }
+  }, [key, value])
+  return [value, setValue]
+}
 
 export default function App() {
-  const [mode, setMode] = useState("Delivery")
-  const [address, setAddress] = useState("")
+  const [mode, setMode] = useSaved("mode", "Delivery")
+  const [address, setAddress] = useSaved("address", "")
   const [search, setSearch] = useState("")
   const [sort, setSort] = useState("Relevance")
   const [topOnly, setTopOnly] = useState(false)
   const [voucherOnly, setVoucherOnly] = useState(false)
   const [picked, setPicked] = useState([])
-  const [cart, setCart] = useState([])
-  const [user, setUser] = useState("")
-  const [dialog, setDialog] = useState(null) // "login" | "signup" | "cart" | "done"
-  const [copied, setCopied] = useState("")
-  const [voucher, setVoucher] = useState("") // napiling voucher
-  const row = useRef(null)
+  const [items, setItems] = useSaved("cart", []) // laman ng lahat ng cart
+  const [selected, setSelected] = useSaved("selected", null) // id ng kainang iche-checkout
+  const [tracked, setTracked] = useState(null) // id ng order na sinusubaybayan
+  const [user, setUser] = useSaved("user", "") // pangalan lang, walang password
+  const [dialog, setDialog] = useState(null) // "login" | "signup" | "cart"
+  const [voucher, setVoucher] = useSaved("voucher", "") // napiling voucher
   const [page, setPage] = useState("home")
   const [shopOpen, setShopOpen] = useState(null)
   const [checkout, setCheckout] = useState(false)
@@ -70,7 +76,10 @@ export default function App() {
   )
   if (order[sort]) results.sort(order[sort])
 
-  const count = cart.reduce((sum, item) => sum + item.qty, 0)
+  // Hiwalay ang cart ng bawat kainan. Ito ang cart ng kainang bukas o pinili.
+  const activeId = shopOpen?.id ?? selected
+  const cart = items.filter((item) => item.shopId === activeId)
+  const count = items.reduce((sum, item) => sum + item.qty, 0)
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0)
   const baseFee = mode === "Delivery" && cart.length ? cart[0].fee : 0
   const pro = user ? plan : 0 // perks lang habang naka-log in
@@ -78,20 +87,24 @@ export default function App() {
   const serviceFee = Math.round(subtotal * 2.5) / 100 // sample: 2.5%
   const saved = cart.reduce((sum, item) => sum + ((item.was ?? item.price) - item.price) * item.qty, 0) + baseFee - fee
 
-  // Isang kainan lang bawat order
-  function add(shop, name, price, was = price, image = name) {
-    const id = `${shop.id}-${name}`
-    const same = cart.filter((item) => item.shopId === shop.id)
-    const next = same.some((item) => item.id === id)
-      ? same.map((item) => (item.id === id ? { ...item, qty: item.qty + 1 } : item))
-      : [...same, { id, shopId: shop.id, name, price, was, image, fee: shop.fee, qty: 1 }]
-    setCart(next)
+  function add(shop, name, price, was = price, image = name, options = "", qty = 1) {
+    const id = `${shop.id}-${name}-${options}` // magkaibang options, magkahiwalay sa cart
+    // Function ang setItems para hindi mawala ang iba kapag sabay-sabay ang pag-add
+    setItems((current) => current.some((item) => item.id === id)
+      ? current.map((item) => (item.id === id ? { ...item, qty: item.qty + qty } : item))
+      : [...current, { id, shopId: shop.id, name, price, was, image, options, fee: shop.fee, qty }])
+    setSelected(shop.id)
   }
 
   function change(id, amount) {
-    const next = cart.map((item) => (item.id === id ? { ...item, qty: item.qty + amount } : item)).filter((item) => item.qty > 0)
-    setCart(next)
-    if (next.length === 0) setCheckout(false)
+    const next = items.map((item) => (item.id === id ? { ...item, qty: item.qty + amount } : item)).filter((item) => item.qty > 0)
+    setItems(next)
+    if (!next.some((item) => item.shopId === activeId)) setCheckout(false)
+  }
+
+  function removeCart(shopId) {
+    setItems(items.filter((item) => item.shopId !== shopId))
+    if (shopId === activeId) setCheckout(false)
   }
 
   function login(event) {
@@ -131,25 +144,24 @@ export default function App() {
     try { localStorage.setItem("profile", JSON.stringify(next)) } catch { /* naka-block ang storage */ }
   }
 
-  function placeOrder(total) {
+  function placeOrder(total, point) {
     if (method === "wallet") setWallet(wallet - total)
     const shop = shops.find((entry) => entry.id === cart[0].shopId)
     const date = new Date().toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" })
-    const next = [{ id: Date.now(), shopId: shop.id, shop: shop.name, date, items: cart, total, mode }, ...orders].slice(0, 20)
+    const next = [{ id: Date.now(), shopId: shop.id, shop: shop.name, date, items: cart, total, mode, address, point, payment: method || "cod" }, ...orders].slice(0, 20)
     setOrders(next)
     try { localStorage.setItem("orders", JSON.stringify(next)) } catch { /* naka-block ang storage */ }
-    setCart([])
+    setItems(items.filter((item) => item.shopId !== shop.id))
     setVoucher("")
     setCheckout(false)
-    if (user) {
-      setShopOpen(null)
-      setPage("orders") // makikita agad ang active order
-    }
-    setDialog("done")
+    setShopOpen(null)
+    setTracked(next[0].id)
+    setPage("track") // confirmation at tracking
   }
 
   function reorder(order) {
-    setCart(order.items)
+    setItems([...items.filter((item) => item.shopId !== order.shopId), ...order.items])
+    setSelected(order.shopId)
     setShopOpen(shops.find((entry) => entry.id === order.shopId) ?? null)
   }
 
@@ -159,6 +171,13 @@ export default function App() {
     try { localStorage.setItem("favorites", JSON.stringify(next)) } catch { /* naka-block ang storage */ }
   }
   const goCheckout = () => { setDialog(null); setCheckout(true) }
+
+  function openCheckout(shopId) {
+    setSelected(shopId)
+    setShopOpen(null)
+    setPage("home")
+    goCheckout()
+  }
 
   function go(key) {
     if (!user && ["pay", "pro", "orders", "vouchers", "profile"].includes(key)) return setDialog("login")
@@ -187,10 +206,20 @@ export default function App() {
 
   const userMenu = user && <UserMenu user={user} shops={shops} favorites={favorites} onOpenShop={setShopOpen} onPay={() => { setShopOpen(null); setCheckout(false); setPage("pay") }} onPro={() => { setShopOpen(null); setCheckout(false); setPage("pro") }} onOrders={() => { setShopOpen(null); setCheckout(false); setPage("orders") }} onProfile={() => go("profile")} onVouchers={() => go("vouchers")} onLogout={() => setUser("")} />
 
+  function track(id) {
+    setTracked(id)
+    go("track")
+  }
+  // Pinakabagong order na hindi pa dumarating
+  const ongoing = orders.find((entry) => progressOf(entry, Date.now()) < 1)
+
   const dialogs = (
     <>
+      {ongoing && page === "home" && !shopOpen && !checkout && (
+        <button onClick={() => track(ongoing.id)} className="fixed bottom-4 right-4 z-40 rounded-full bg-brand px-6 py-3 font-bold text-white shadow-xl hover:bg-leaf">Track your order</button>
+      )}
       {voucher && page === "home" && !checkout && (
-        <p role="status" className="fixed bottom-4 left-4 right-4 z-40 mx-auto flex w-fit items-center gap-4 rounded-full bg-zinc-900 px-5 py-3 text-sm text-white shadow-xl">
+        <p role="status" className="fixed bottom-20 left-4 right-4 z-40 mx-auto flex w-fit items-center gap-4 rounded-full bg-zinc-900 px-5 py-3 text-sm text-white shadow-xl">
           Voucher {voucher} will be applied at checkout
           <button onClick={() => setVoucher("")} aria-label="Remove voucher" className="font-bold">✕</button>
         </p>
@@ -209,198 +238,141 @@ export default function App() {
 
     {dialog === "cart" && (
       <CartDialog
-        cart={cart} mode={mode} fee={fee} serviceFee={serviceFee} subtotal={subtotal}
-        change={change} onClose={close}
-        onCheckout={goCheckout}
+        items={items} mode={mode} onClose={close} onRemove={removeCart} onCheckout={openCheckout}
+        onAddMore={(shop) => { close(); setCheckout(false); setPage("home"); setShopOpen(shop) }}
       />
     )}
 
-    {dialog === "done" && (
-      <Dialog title="Order summary" onClose={close}>
-        <p>This is a demo. No order was sent and no payment was made.</p>
-      </Dialog>
-    )}
     </>
   )
 
-  if (page === "partner") return <Partner onBack={() => setPage("home")} />
-  if (page === "pay" && user && !shopOpen && !checkout) return (
-    <>
-      <PayPage
-        userMenu={userMenu} count={count} shops={shops} wallet={wallet} setWallet={setWallet} method={method} setMethod={setMethod}
-        onHome={() => setPage("home")} onCart={() => setDialog("cart")} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }}
-      />
-      {dialogs}
-    </>
-  )
-  if (page === "pro" && user && !shopOpen && !checkout) return (
-    <>
-      <ProPage userMenu={userMenu} count={count} pro={pro} setPro={setPro} onHome={() => setPage("home")} onCart={() => setDialog("cart")} />
-      {dialogs}
-    </>
-  )
-  if (page === "orders" && user && !shopOpen && !checkout) return (
-    <>
-      <OrdersPage
-        userMenu={userMenu} count={count} shops={shops} orders={orders} onHome={() => setPage("home")} onCart={() => setDialog("cart")}
-        onReorder={(order) => { setPage("home"); reorder(order) }} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }}
-      />
-      {dialogs}
-    </>
-  )
-  if (page === "profile" && user && !shopOpen && !checkout) return (
-    <>
-      <ProfilePage userMenu={userMenu} count={count} profile={profile} onSave={saveProfile} onHome={() => setPage("home")} onCart={() => setDialog("cart")}
-        shops={shops} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }} wallet={wallet} method={method} onPay={() => go("pay")} footer={footer} />
-      {dialogs}
-    </>
-  )
-  if (page === "vouchers" && user && !shopOpen && !checkout) return (
-    <>
-      <VouchersPage
-        userMenu={userMenu} count={count} address={address} pro={pro} selected={voucher} footer={footer}
-        onUse={useVoucher} onPro={() => go("pro")} onPickAddress={() => setPicking(true)} onHome={() => go("home")} onCart={() => setDialog("cart")}
-      />
-      {dialogs}
-    </>
-  )
-  if (page === "business") return <Business onBack={() => setPage("home")} />
-  if (checkout && cart.length > 0) {
-    const shop = shops.find((item) => item.id === cart[0].shopId)
+  // Isang entry sa browser history bawat screen, para gumana rin ang back ng phone
+  const view = `${page}|${shopOpen?.id ?? ""}|${checkout}`
+
+  useEffect(() => {
+    window.history.replaceState({ view: "home||false", page: "home", checkout: false }, "")
+    const restore = ({ state }) => {
+      if (!state?.view) return
+      setPage(state.page)
+      setShopOpen(shops.find((entry) => entry.id === state.shop) ?? null)
+      setCheckout(state.checkout)
+      setDialog(null)
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener("popstate", restore)
+    return () => window.removeEventListener("popstate", restore)
+  }, [])
+
+  useEffect(() => {
+    if (window.history.state?.view !== view) window.history.pushState({ view, page, shop: shopOpen?.id, checkout }, "")
+  }, [view])
+
+  const atHome = !shopOpen && !(checkout && cart.length > 0) && (page === "home" || (!user && !["partner", "business", "track"].includes(page)))
+
+  const screen = () => {
+    if (page === "partner") return <Partner onBack={() => setPage("home")} />
+    if (page === "pay" && user && !shopOpen && !checkout) return (
+      <>
+        <PayPage
+          userMenu={userMenu} count={count} shops={shops} wallet={wallet} setWallet={setWallet} method={method} setMethod={setMethod}
+          onHome={() => setPage("home")} onCart={() => setDialog("cart")} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }}
+        />
+        {dialogs}
+      </>
+    )
+    if (page === "pro" && user && !shopOpen && !checkout) return (
+      <>
+        <ProPage userMenu={userMenu} count={count} pro={pro} setPro={setPro} onHome={() => setPage("home")} onCart={() => setDialog("cart")} />
+        {dialogs}
+      </>
+    )
+    if (page === "orders" && user && !shopOpen && !checkout) return (
+      <>
+        <OrdersPage
+          userMenu={userMenu} count={count} shops={shops} orders={orders} onHome={() => setPage("home")} onCart={() => setDialog("cart")}
+          onTrack={track} onReorder={(order) => { setPage("home"); reorder(order) }} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }}
+        />
+        {dialogs}
+      </>
+    )
+    if (page === "profile" && user && !shopOpen && !checkout) return (
+      <>
+        <ProfilePage userMenu={userMenu} count={count} profile={profile} onSave={saveProfile} onHome={() => setPage("home")} onCart={() => setDialog("cart")}
+          shops={shops} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }} wallet={wallet} method={method} onPay={() => go("pay")} footer={footer} />
+        {dialogs}
+      </>
+    )
+    if (page === "vouchers" && user && !shopOpen && !checkout) return (
+      <>
+        <VouchersPage
+          userMenu={userMenu} count={count} address={address} pro={pro} selected={voucher} footer={footer}
+          onUse={useVoucher} onPro={() => go("pro")} onPickAddress={() => setPicking(true)} onHome={() => go("home")} onCart={() => setDialog("cart")}
+        />
+        {dialogs}
+      </>
+    )
+    const current = orders.find((entry) => entry.id === tracked)
+    const currentShop = current && shops.find((entry) => entry.id === current.shopId)
+    if (page === "track" && currentShop && !shopOpen && !checkout) return (
+      <>
+        <TrackingPage order={current} shop={currentShop} userMenu={userMenu} onHome={() => go("home")} onOrders={user ? () => go("orders") : null} />
+        {dialogs}
+      </>
+    )
+    if (page === "business") return <Business onBack={() => setPage("home")} />
+    if (checkout && cart.length > 0) {
+      const shop = shops.find((item) => item.id === cart[0].shopId)
+      return (
+        <Checkout
+          shop={shop} cart={cart} mode={mode} subtotal={subtotal} baseFee={baseFee} fee={fee} serviceFee={serviceFee} saved={saved}
+          address={address} setAddress={setAddress} onChange={change}
+          onBack={() => setCheckout(false)}
+          onAddMore={() => { setCheckout(false); setShopOpen(shop) }}
+          onPlaceOrder={placeOrder} pro={pro} wallet={wallet} method={method || "cod"} setMethod={setMethod}
+          voucher={voucher} setVoucher={setVoucher} vouchers={myVouchers(pro)} discount={discountOf(myVouchers(pro).find((entry) => entry.code === voucher), { subtotal, fee, delivery: mode === "Delivery", shopName: shop.name })}
+        />
+      )
+    }
+    if (shopOpen) return (
+      <>
+        <ShopPage
+          key={shopOpen.id} shop={shopOpen} banner={banner} mode={mode} setMode={setMode}
+          cart={cart} count={count} subtotal={subtotal} baseFee={baseFee} fee={fee} serviceFee={serviceFee} saved={saved}
+          address={address} user={user} userMenu={userMenu} onPickAddress={() => setPicking(true)}
+          favorite={favorites.includes(shopOpen.id)} onFavorite={() => toggleFavorite(shopOpen.id)}
+          onAdd={add} onChange={change} onBack={() => setShopOpen(null)}
+          onLogin={() => setDialog("login")} onSignup={() => setDialog("signup")} onCart={() => setDialog("cart")} onCheckout={goCheckout}
+          onSearch={(text) => { setSearch(text); setShopOpen(null); setPage("home") }} onPro={() => go("pro")}
+        />
+        {dialogs}
+      </>
+    )
+
     return (
-      <Checkout
-        shop={shop} cart={cart} mode={mode} subtotal={subtotal} baseFee={baseFee} fee={fee} serviceFee={serviceFee} saved={saved}
-        address={address} setAddress={setAddress} onChange={change}
-        onBack={() => setCheckout(false)}
-        onAddMore={() => { setCheckout(false); setShopOpen(shop) }}
-        onPlaceOrder={placeOrder} pro={pro} wallet={wallet} method={method || "cod"} setMethod={setMethod}
-        voucher={voucher} setVoucher={setVoucher} vouchers={myVouchers(pro)} discount={discountOf(myVouchers(pro).find((entry) => entry.code === voucher), { subtotal, fee, delivery: mode === "Delivery", shopName: shop.name })}
-      />
+      <>
+        <Home
+          banner={banner} footer={footer} user={user} userMenu={userMenu} count={count} mode={mode} setMode={setMode}
+          address={address} setAddress={setAddress} search={search} setSearch={setSearch} sort={sort} setSort={setSort}
+          topOnly={topOnly} setTopOnly={setTopOnly} voucherOnly={voucherOnly} setVoucherOnly={setVoucherOnly}
+          picked={picked} toggle={toggle} results={results}
+          clear={() => { setPicked([]); setTopOnly(false); setVoucherOnly(false) }}
+          onOpenShop={setShopOpen} onCart={() => setDialog("cart")} onLogin={() => setDialog("login")}
+          onSignup={() => setDialog("signup")} onPickAddress={() => setPicking(true)}
+        />
+        {dialogs}
+      </>
     )
   }
-  if (shopOpen) return (
-    <>
-      <ShopPage
-        key={shopOpen.id} shop={shopOpen} banner={banner} mode={mode} setMode={setMode}
-        cart={cart} count={count} subtotal={subtotal} baseFee={baseFee} fee={fee} serviceFee={serviceFee} saved={saved}
-        address={address} user={user} userMenu={userMenu} onPickAddress={() => setPicking(true)}
-        favorite={favorites.includes(shopOpen.id)} onFavorite={() => toggleFavorite(shopOpen.id)}
-        onAdd={add} onChange={change} onBack={() => setShopOpen(null)}
-        onLogin={() => setDialog("login")} onSignup={() => setDialog("signup")} onCart={() => setDialog("cart")} onCheckout={goCheckout}
-      />
-      {dialogs}
-    </>
-  )
 
   return (
-    <div className="min-h-screen bg-white">
-      {banner}
-
-      <header className="sticky top-0 z-30 bg-white shadow-sm">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-4 px-5 py-4">
-          <a href="#top" className="text-2xl font-extrabold text-brand">KainanGo</a>
-          <AddressButton address={address} onClick={() => setPicking(true)} className="hidden flex-1 md:flex" />
-          <div className="ml-auto flex items-center gap-2">
-            {user ? userMenu : (
-              <>
-                <button onClick={() => setDialog("login")} className={outline}>Log in</button>
-                <button onClick={() => setDialog("signup")} className={`${primary} hidden sm:block`}>Sign up</button>
-              </>
-            )}
-            <button onClick={() => setDialog("cart")} aria-label={`Cart, ${count} items`} className="relative flex h-11 w-11 items-center justify-center rounded-full bg-zinc-100 hover:bg-zinc-200">
-              <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M6 8h12l1 13H5L6 8Z" />
-                <path d="M9 10V6a3 3 0 0 1 6 0v4" />
-              </svg>
-              {count > 0 && <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-xs font-bold text-white">{count}</span>}
-            </button>
-          </div>
-        </div>
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5">
-          <div className="flex gap-6">
-            {["Delivery", "Pick-up"].map((tab) => (
-              <button key={tab} onClick={() => setMode(tab)} aria-pressed={mode === tab} className={`border-b-4 px-2 py-3 font-semibold ${mode === tab ? "border-zinc-800" : "border-transparent text-zinc-500"}`}>{tab}</button>
-            ))}
-          </div>
-          <input type="search" aria-label="Search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search for restaurants and dishes" className={`${input} mb-2 bg-zinc-100 md:max-w-md`} />
-        </div>
-      </header>
-
-      <section id="top" className="bg-zinc-900 bg-cover bg-center" style={{ backgroundImage: `linear-gradient(90deg, rgba(0,0,0,.82), rgba(0,0,0,.55), rgba(0,0,0,.2)), url(${heroPhoto})` }}>
-        <div className="mx-auto max-w-7xl px-5 py-20 text-white md:py-28">
-          <h1 className="max-w-2xl text-4xl font-extrabold leading-tight md:text-6xl">Your favorite food, delivered to your door</h1>
-          <p className="mt-5 max-w-lg text-lg text-white/85">Order from restaurants near you, for delivery or pick-up.</p>
-          <form
-            onSubmit={(e) => { e.preventDefault(); document.getElementById("restaurants").scrollIntoView({ behavior: "smooth" }) }}
-            className="mt-8 flex max-w-xl flex-col gap-2 rounded-xl bg-white p-2 sm:flex-row"
-          >
-            <input aria-label="Your address" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Enter your delivery address" className="min-w-0 flex-1 rounded-lg px-4 py-3 text-zinc-800" />
-            <button className={primary}>Find food</button>
-          </form>
-          {!user && (
-            <button onClick={() => setDialog("signup")} className="mt-5 text-sm font-semibold underline underline-offset-4">
-              Sign up for free delivery on your first order
-            </button>
-          )}
-        </div>
-      </section>
-
-      <div className="mx-auto grid max-w-7xl gap-8 px-5 py-8 md:grid-cols-[240px_1fr]">
-        <Filters
-          sort={sort} setSort={setSort}
-          topOnly={topOnly} setTopOnly={setTopOnly}
-          voucherOnly={voucherOnly} setVoucherOnly={setVoucherOnly}
-          picked={picked} toggle={toggle}
-        />
-
-        <main className="min-w-0">
-
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold">Cuisines</h2>
-            <div className="flex gap-2">
-              <button aria-label="Scroll left" onClick={() => row.current.scrollBy({ left: -300, behavior: "smooth" })} className="h-9 w-9 rounded-full border border-zinc-300">←</button>
-              <button aria-label="Scroll right" onClick={() => row.current.scrollBy({ left: 300, behavior: "smooth" })} className="h-9 w-9 rounded-full border border-zinc-300">→</button>
-            </div>
-          </div>
-          <div ref={row} className="mt-4 flex gap-4 overflow-x-auto pb-2">
-            {cuisines.map((name) => (
-              <button key={name} onClick={() => toggle(name)} aria-pressed={picked.includes(name)} className="w-28 shrink-0">
-                <Picture name={name} className={`h-28 w-28 rounded-xl ${picked.includes(name) ? "ring-4 ring-brand" : ""}`} />
-                <span className="mt-2 block font-semibold text-brand">{name}</span>
-              </button>
-            ))}
-          </div>
-
-          <h2 className="mt-10 text-2xl font-bold">Your daily deals</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-3">
-            {deals.map(([title, code], index) => (
-              <div key={code} className="flex min-h-44 flex-col justify-end rounded-2xl bg-zinc-800 bg-cover bg-center p-5 text-white" style={{ backgroundImage: `linear-gradient(0deg, rgba(0,0,0,.85), rgba(0,0,0,.25)), url(${photo(dealPhotos[index], 600)})` }}>
-                <p className="text-xl font-extrabold">{title}</p>
-                <button onClick={() => { navigator.clipboard?.writeText(code); setCopied(code) }} className="mt-3 self-start rounded-full bg-white px-3 py-1 text-sm font-semibold text-zinc-800">
-                  {copied === code ? "Copied" : `Copy code ${code}`}
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <h2 id="restaurants" className="mt-10 scroll-mt-40 text-2xl font-bold">Restaurants ({results.length})</h2>
-          {results.length === 0 && <p className="mt-4 text-zinc-500">No restaurants match your filters.</p>}
-          <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {results.map((shop) => (
-              <button key={shop.id} onClick={() => setShopOpen(shop)} className="group text-left">
-                <Picture name={shop.name} kind={shop.cuisine} className="h-44 w-full rounded-2xl transition group-hover:brightness-90" />
-                <span className="mt-2 flex justify-between gap-2 font-bold"><span className="truncate">{shop.name}</span><span>★ {shop.rating}</span></span>
-                <span className="block text-sm text-zinc-500">{shop.time} min · {shop.km} km · {shop.cuisine}</span>
-                <span className="block text-sm text-brand">{mode === "Delivery" ? `₱${shop.fee} delivery` : "Pick-up, no fee"}</span>
-              </button>
-            ))}
-          </div>
-        </main>
-      </div>
-
-      {footer}
-
-      {dialogs}
-    </div>
+    <>
+      {screen()}
+      {!atHome && (
+        <button onClick={() => window.history.back()} className={`fixed left-4 z-40 flex items-center gap-2 rounded-full bg-zinc-900 py-3 pl-4 pr-5 font-bold text-white shadow-xl ring-1 ring-white/20 hover:bg-zinc-700 ${shopOpen && !checkout && cart.length > 0 ? "bottom-24 lg:bottom-4" : "bottom-4"}`}>
+          <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
+          Back
+        </button>
+      )}
+    </>
   )
 }
