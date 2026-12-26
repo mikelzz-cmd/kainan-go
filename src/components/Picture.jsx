@@ -180,7 +180,7 @@ export function search(query) {
 
 // Ang hindi pa nagagamit (o pinakakaunti ang gamit) ang pipiliin para hindi magkakamukha
 async function photoFor(name) {
-  const brand = jollibeeDishes.has(name) && jollibee.find(([pattern]) => pattern.test(name))?.[1]
+  const brand = null
   const list = [...(brand ? await search(brand) : []), ...(await search(covers[name] ?? queryFor(name)))]
   if (chosen.has(name)) return chosen.get(name)
   const best = [...list].sort((a, b) => (used.get(a.url) ?? 0) - (used.get(b.url) ?? 0))[0]
