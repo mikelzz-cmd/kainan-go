@@ -13,32 +13,86 @@ const fries = { title: "Choose your fries", required: true, choices: [["Regular 
 const drinks = [["Iced tea, regular", 0], ["Coke, regular", 0], ["Iced tea, large", 25], ["Coke, large", 25], ["Sprite, regular", 0], ["Royal, regular", 0], ["Pineapple juice", 30], ["Hot coffee", 20], ["Bottled water", 10]]
 const mealDrink = { title: "Choose your drink", required: true, choices: drinks }
 const addDrink = { title: "Add a drink", choices: drinks.map(([name, price]) => [name, price || 35]) }
-const size = { title: "Choose your size", required: true, choices: [["Regular", 0], ["Large", 25]] }
-const ice = { title: "Ice level", required: true, choices: [["Regular ice", 0], ["Less ice", 0], ["No ice", 0]] }
 const riceExtras = { title: "Add-ons", many: true, choices: [["Extra rice", 25], ["Extra gravy", 10], ["Extra sauce", 10]] }
 const burgerExtras = { title: "Add-ons", many: true, choices: [["Extra cheese", 15], ["Extra patty", 40], ["No onions", 0]] }
+const sandwichExtras = { title: "Preferences", many: true, choices: [["Warm it up", 0], ["Extra cheese", 25], ["No mayo", 0]] }
 const pizzaExtras = { title: "Add-ons", many: true, choices: [["Extra cheese", 49], ["Extra toppings", 69]] }
 
-function groupsFor(name) {
-  const has = (pattern) => pattern.test(name)
-  if (has(/happy meal/i)) return [toys, fries, mealDrink]
-  const meal = has(/meal|with (rice|fries|drink)|w\/|combo|saver|treat|bundle/i)
-  if (!meal && has(/tea\b|latte|coffee|macchiato|mocha|frappuccino|americano|lemonade|juice|coke|sprite|float|shake/i)) {
-    return [...(has(/large|regular|medium|small|tall|grande|venti|\boz\b/i) ? [] : [size]), ...(has(/hot|brewed/i) ? [] : [ice])]
-  }
-  if (has(/cake|pie|sundae|mcflurry|halo|flan|donut|munchkins|ensaymada|polvoron|muffin|mamon|cone|water|gravy|sauce|\brice$/i)) return []
-  if (has(/pizza/i)) return [pizzaExtras, addDrink]
-  const burger = has(/burger(?! steak)|big mac|yum|champ|sandwich|bunwich/i)
-  if (meal && (burger || has(/fries/i))) return [fries, mealDrink]
-  if (meal) return [mealDrink, riceExtras]
-  if (burger) return [burgerExtras, addDrink]
-  if (has(/fries|nachos|mojos|nuggets|bucket/i)) return [addDrink]
-  return [riceExtras, addDrink]
+// Para sa mga inumin
+const size = { title: "Choose your size", required: true, choices: [["Regular", 0], ["Large", 25]] }
+const cafeSize = { title: "Choose your size", required: true, choices: [["Tall", 0], ["Grande", 20], ["Venti", 40]] }
+const ice = { title: "Ice level", required: true, choices: [["Regular ice", 0], ["Less ice", 0], ["No ice", 0]] }
+const sugar = { title: "Sugar level", required: true, choices: [["100% sugar", 0], ["75% sugar", 0], ["50% sugar", 0], ["25% sugar", 0], ["No sugar", 0]] }
+const sinkers = { title: "Add-ons", many: true, choices: [["Pearls", 15], ["Nata de coco", 15], ["Egg pudding", 20], ["Cream cheese", 25], ["Grass jelly", 15]] }
+const milk = { title: "Milk", choices: [["Whole milk", 0], ["Non-fat milk", 0], ["Soy milk", 30], ["Oat milk", 35], ["Almond milk", 35]] }
+const coffeeExtras = { title: "Add-ons", many: true, choices: [["Extra espresso shot", 30], ["Vanilla syrup", 25], ["Caramel syrup", 25], ["Whipped cream", 20]] }
+const frappeExtras = { title: "Add-ons", many: true, choices: [["Whipped cream", 0], ["Caramel drizzle", 25], ["Java chips", 30], ["Extra espresso shot", 30]] }
+
+const drinkName = /milk tea|green tea|\btea\b|latte|coffee|macchiato|cappuccino|flat white|espresso|ristretto|cold brew|mocha|frappuccino|americano|refresher|chocolate$|strawberry drink|lemonade|juice|coke|sprite|float|shake/i
+const notDrink = /cake|pie|cookie|muffin|donut|brownie|croissant|bread|roll|munchkins|sandwich|wrap|waffle|tiramisu|bean|instant|bottled|water|sundae|mcflurry/i
+
+// category: galing sa menu kung meron. cuisine: uri ng kainan.
+export function isDrinkItem(name, category = "", cuisine = "") {
+  if (/bakery|donut|munchkin|cake|dessert|pastr|sandwich|^other$/i.test(category) || notDrink.test(name)) return false
+  if (/espresso|coffee|frappuccino|tea|refresher|beverage|drink/i.test(category)) return true
+  return drinkName.test(name) || (!category && (cuisine === "Coffee" || cuisine === "Milk Tea"))
 }
 
-export default function ItemDialog({ item, deal, suggestions, onClose, onAdd }) {
+function drinkGroups(name, category, cuisine) {
+  const has = (pattern) => pattern.test(`${name} ${category}`)
+  const sized = /large|regular|medium|small|tall|grande|venti|\boz\b/i.test(name)
+  const pick = (group) => (sized ? [] : [group])
+  if (has(/coke|sprite|royal|juice|soda|softdrink/i)) return [...pick(size), ice]
+  if (has(/frappuccino/i)) return [...pick(cafeSize), frappeExtras]
+  if (has(/milk tea/i) || (cuisine === "Milk Tea" && !has(/coffee/i))) return [...pick(size), sugar, ice, sinkers]
+
+  const iced = has(/iced|cold|frap|float|shake|refresher|strawberry drink/i)
+  const tea = has(/\btea\b|refresher/i) && !has(/latte/i)
+  const coffee = !tea && !has(/chocolate$|strawberry drink/i)
+  const milky = has(/latte|cappuccino|flat white|macchiato|mocha|ristretto/i)
+  const single = /^espresso( macchiato)?$/i.test(name) // walang size ang espresso shot
+  return [
+    ...(single ? [] : pick(/starbucks|espresso|frappuccino|cold coffee|refresher/i.test(category) ? cafeSize : size)),
+    ...(iced ? [ice] : []),
+    ...(milky ? [milk] : []),
+    ...(coffee ? [coffeeExtras] : []),
+  ]
+}
+
+function groupsFor(item, cuisine) {
+  const { name, category = "", parts } = item
+  const has = (pattern) => pattern.test(name)
+
+  // Bundle: nakadepende sa laman nito
+  if (parts) {
+    const count = parts.filter((part) => isDrinkItem(part, "", cuisine)).length
+    if (count === parts.length) return [sugar, ice]
+    if (count > 0) return []
+    return parts.some((part) => /chicken|pork|rice|sisig|bbq/i.test(part)) ? [mealDrink, riceExtras] : [addDrink]
+  }
+
+  if (has(/happy meal/i)) return [toys, fries, mealDrink]
+  const meal = has(/meal|with (rice|fries|drink)|w\/|combo|saver|treat|bundle/i)
+  if (!meal && isDrinkItem(name, category, cuisine)) return drinkGroups(name, category, cuisine)
+
+  if (/sandwich/i.test(category) || has(/sandwich|wrap|clubhouse/i)) return [sandwichExtras, addDrink]
+  if (/bakery|donut|munchkin|cake|dessert|pastr|^other$/i.test(category)) return []
+  if (has(/cake|pie|sundae|mcflurry|halo|flan|donut|munchkins|ensaymada|polvoron|muffin|mamon|cookie|brownie|cone|water|gravy|sauce|\brice$/i)) return []
+  if (has(/pizza/i) || cuisine === "Pizza" && !has(/chicken|pasta|spaghetti|lasagn|carbonara|mojos|fries/i)) return [pizzaExtras, addDrink]
+  const burger = has(/burger(?! steak)|big mac|yum|champ|bunwich/i)
+  if (meal && (burger || has(/fries/i))) return [fries, mealDrink]
+  // Extra rice at gravy: sa ulam na may kanin lang
+  const ulam = has(/chicken(?! (sandwich|nuggets|burger|wrap|caesar))|pork|liempo|paa|pecho|inasal|bbq|barbecue|sisig|steak|tapa|bangus|longganisa|chickenjoy|lechon|rice|squid|calamares|adobo|sinigang|bulalo|kare|shanghai|wings/i)
+  if (meal) return ulam ? [mealDrink, riceExtras] : [mealDrink]
+  if (burger) return [burgerExtras, addDrink]
+  if (has(/burrito|taco|quesadilla|nachos/i)) return [addDrink]
+  if (ulam && !has(/bucket|spaghetti|palabok|pasta|nuggets/i)) return [riceExtras, addDrink]
+  return [addDrink]
+}
+
+export default function ItemDialog({ item, cuisine, deal, suggestions, onClose, onAdd }) {
   const ref = useRef(null)
-  const groups = groupsFor(item.name)
+  const groups = groupsFor(item, cuisine)
   const [picks, setPicks] = useState({}) // pamagat ng group -> listahan ng napili
   const [more, setMore] = useState([]) // mga group na naka-"View more"
   const [together, setTogether] = useState([])

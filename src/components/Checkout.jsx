@@ -9,16 +9,23 @@ const heading = "text-2xl font-extrabold"
 const chip = (on) => `rounded-full border px-4 py-2 font-semibold ${on ? "border-brand bg-tint text-brand" : "border-zinc-300"}`
 const PRIORITY = 39 // sample na dagdag bayad
 
-export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, serviceFee, saved, address, setAddress, onChange, onBack, onAddMore, onPlaceOrder, wallet, method, setMethod, pro, voucher, setVoucher, vouchers, discount }) {
+export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, serviceFee, saved, address, setAddress, onChange, onBack, onAddMore, onPlaceOrder, wallet, method, setMethod, pro, voucher, setVoucher, vouchers, discount, profile, onSaveProfile, places, onSavePlace, onRemovePlace }) {
   const delivery = mode === "Delivery"
-  const [position, setPosition] = useState(null) // [lat, lng] mula sa pin
+  // Kung may naka-save na address, iyon na agad ang gamit
+  const [first] = useState(() => places.find((place) => place.text === address) ?? (address ? null : places[0]))
+  const freeLabel = () => ["Home", "Work"].find((name) => !places.some((place) => place.label === name)) ?? "Other"
+  const [position, setPosition] = useState(first?.point ?? null) // [lat, lng] mula sa pin
   const [picking, setPicking] = useState(false)
-  const [addressSaved, setAddressSaved] = useState(false)
-  const [label, setLabel] = useState("Home")
+  const [addressSaved, setAddressSaved] = useState(Boolean(first))
+  const [label, setLabel] = useState(() => first?.label ?? freeLabel())
+  const [floor, setFloor] = useState(first?.floor ?? "")
+  const [note, setNote] = useState(first?.note ?? "")
   const [contactless, setContactless] = useState(false)
   const [priority, setPriority] = useState(false)
-  const [person, setPerson] = useState(null)
-  const [editing, setEditing] = useState(true)
+  // Auto-fill mula sa profile ng naka-log in
+  const complete = Boolean(profile?.email && profile.first && profile.last && /^09\d{9}$/.test(profile.mobile))
+  const [person, setPerson] = useState(() => (complete ? { email: profile.email, first: profile.first, last: profile.last, mobile: profile.mobile } : null))
+  const [editing, setEditing] = useState(!complete)
   const [tip, setTip] = useState(() => {
     try { return Number(localStorage.getItem("tip")) || 0 } catch { return 0 }
   })
@@ -26,6 +33,7 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    if (first) setAddress(first.text)
   }, [])
 
   const terms = { subtotal, fee, delivery, shopName: shop.name }
@@ -38,9 +46,33 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
 
   function saveAddress(event) {
     event.preventDefault()
-    if (position) setAddressSaved(true)
-    else setPicking(true)
+    if (!position) return setPicking(true)
+    setAddressSaved(true)
+    onSavePlace?.({ label, text: address, point: position, floor: floor.trim(), note: note.trim() })
   }
+
+  // Isang pindot: punan lahat mula sa naka-save
+  function usePlace(place) {
+    setAddress(place.text)
+    setPosition(place.point)
+    setLabel(place.label)
+    setFloor(place.floor)
+    setNote(place.note)
+    setAddressSaved(true)
+  }
+
+  function newAddress() {
+    setAddress("")
+    setPosition(null)
+    setLabel(freeLabel())
+    setFloor("")
+    setNote("")
+    setAddressSaved(false)
+    setPicking(true)
+  }
+
+  const current = places.find((place) => place.text === address && String(place.point) === String(position))
+  const stored = current && current.label === label && current.floor === floor.trim() && current.note === note.trim()
 
   function saveLocation(text, point) {
     setAddress(text)
@@ -53,7 +85,9 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
 
   function savePerson(event) {
     event.preventDefault()
-    setPerson(Object.fromEntries(new FormData(event.currentTarget)))
+    const details = Object.fromEntries(new FormData(event.currentTarget))
+    setPerson(details)
+    onSaveProfile?.({ ...profile, ...details }) // para hindi na ulit i-type sa susunod
     setEditing(false)
   }
 
@@ -86,6 +120,22 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
               <>
                 <section className={card}>
                   <h2 className={heading}>Delivery address</h2>
+                  {places.length > 0 && (
+                    <div className="mt-4">
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        {places.map((place) => (
+                          <button type="button" key={place.id} onClick={() => usePlace(place)} aria-pressed={current?.id === place.id} className={`rounded-xl border p-4 text-left ${current?.id === place.id ? "border-brand bg-tint" : "border-zinc-200 hover:border-zinc-400"}`}>
+                            <span className="block font-bold">{place.label}</span>
+                            <span className="line-clamp-2 text-sm text-zinc-600">{place.text}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-3 flex justify-between gap-4 text-sm font-bold">
+                        <button type="button" onClick={newAddress} className="text-brand">+ Add new address</button>
+                        {current && <button type="button" onClick={() => onRemovePlace(current.id)} className="text-zinc-500 underline">Remove {current.label}</button>}
+                      </div>
+                    </div>
+                  )}
                   <div className="relative mt-4">
                     <iframe title="Map of delivery address" src={`https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&z=17&output=embed`} loading="lazy" tabIndex={-1} className="h-60 w-full rounded-xl border-0 bg-zinc-200" />
                     <button type="button" onClick={() => setPicking(true)} aria-label="Choose location on map" className="absolute inset-0" />
@@ -95,15 +145,15 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
                     <button type="button" onClick={() => setPicking(true)} className="shrink-0 font-bold text-brand">{position ? "Edit" : "Set location"}</button>
                   </div>
                   <form onSubmit={saveAddress} className="mt-4 space-y-3 border-t border-zinc-200 pt-4">
-                    <input placeholder="Floor / unit number" aria-label="Floor" className={input} />
-                    <textarea rows={3} placeholder="Note to rider, e.g. building or landmark" aria-label="Note to rider" className={input} />
+                    <input value={floor} onChange={(e) => setFloor(e.target.value)} placeholder="Floor / unit number" aria-label="Floor" className={input} />
+                    <textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note to rider, e.g. building or landmark" aria-label="Note to rider" className={input} />
                     <p className="pt-2 font-bold">Add a label</p>
                     <div className="flex flex-wrap gap-3">
                       {["Home", "Work", "Partner", "Other"].map((name) => (
                         <button type="button" key={name} onClick={() => setLabel(name)} aria-pressed={label === name} className={chip(label === name)}>{name}</button>
                       ))}
                     </div>
-                    <button className={`${primary} w-full py-3`}>{addressSaved ? "Saved" : "Submit"}</button>
+                    <button className={`${primary} w-full py-3`}>{onSavePlace ? (stored ? "Saved" : "Save address") : addressSaved ? "Saved" : "Submit"}</button>
                   </form>
                   <label className="mt-5 flex items-center justify-between border-t border-zinc-200 pt-5 font-semibold">
                     Contactless delivery
@@ -137,10 +187,10 @@ export default function Checkout({ shop, cart, mode, subtotal, baseFee, fee, ser
               </div>
               {editing ? (
                 <form onSubmit={savePerson} className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <input name="email" type="email" required autoComplete="email" defaultValue={person?.email} placeholder="Email" aria-label="Email" className={`${input} sm:col-span-2`} />
-                  <input name="first" required autoComplete="given-name" defaultValue={person?.first} placeholder="First name" aria-label="First name" className={input} />
-                  <input name="last" required autoComplete="family-name" defaultValue={person?.last} placeholder="Last name" aria-label="Last name" className={input} />
-                  <input name="mobile" type="tel" required pattern="09[0-9]{9}" autoComplete="tel" defaultValue={person?.mobile} placeholder="Mobile number (09XXXXXXXXX)" aria-label="Mobile number" className={`${input} sm:col-span-2`} />
+                  <input name="email" type="email" required autoComplete="email" defaultValue={person?.email ?? profile?.email} placeholder="Email" aria-label="Email" className={`${input} sm:col-span-2`} />
+                  <input name="first" required autoComplete="given-name" defaultValue={person?.first ?? profile?.first} placeholder="First name" aria-label="First name" className={input} />
+                  <input name="last" required autoComplete="family-name" defaultValue={person?.last ?? profile?.last} placeholder="Last name" aria-label="Last name" className={input} />
+                  <input name="mobile" type="tel" required pattern="09[0-9]{9}" autoComplete="tel" defaultValue={person?.mobile ?? profile?.mobile} placeholder="Mobile number (09XXXXXXXXX)" aria-label="Mobile number" className={`${input} sm:col-span-2`} />
                   <button className={`${primary} sm:col-span-2`}>Save</button>
                 </form>
               ) : (

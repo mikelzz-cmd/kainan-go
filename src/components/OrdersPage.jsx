@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { primary, outline } from "./styles"
 import { stageOf } from "./TrackingPage"
+import { CancelOrder, RateOrder } from "./OrderActions"
 
 const peso = (amount) => `₱${Number.isInteger(amount) ? amount : amount.toFixed(2)}`
 const icon = { viewBox: "0 0 24 24", className: "h-6 w-6", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true }
@@ -22,7 +23,7 @@ function pick(shops, pattern) {
   return [...found.values()]
 }
 
-export default function OrdersPage({ userMenu, count, shops, orders, onHome, onCart, onReorder, onOpenShop, onTrack }) {
+export default function OrdersPage({ userMenu, count, shops, orders, onHome, onCart, onReorder, onOpenShop, onTrack, onCancel, onRate }) {
   const [filter, setFilter] = useState("All")
   const [now, setNow] = useState(Date.now())
 
@@ -35,9 +36,9 @@ export default function OrdersPage({ userMenu, count, shops, orders, onHome, onC
   // DEMO: ang status ay base lang sa oras na lumipas, hindi totoong tracking
   const withStatus = orders.map((order) => {
     const minutes = shops.find((shop) => shop.id === order.shopId)?.time ?? 30
-    const { progress, label } = stageOf(order, now)
-    const status = progress >= 1 ? null : label
-    return { ...order, status, progress, eta: Math.max(1, Math.ceil(minutes * (1 - progress))) }
+    const { index, progress, label } = stageOf(order, now)
+    const status = order.cancelled || progress >= 1 ? null : label
+    return { ...order, status, progress, canCancel: status !== null && index === 0, eta: Math.max(1, Math.ceil(minutes * (1 - progress))) }
   })
   const active = withStatus.filter((order) => order.status)
   const past = withStatus.filter((order) => !order.status && (filter === "All" || (order.mode ?? "Delivery") === filter))
@@ -68,6 +69,7 @@ export default function OrdersPage({ userMenu, count, shops, orders, onHome, onC
             </div>
             <p className="mt-2 text-xs text-zinc-500">Demo status only. No rider is really coming.</p>
             <button onClick={() => onTrack(order.id)} className={`${primary} mt-4 w-full`}>Track order</button>
+            {order.canCancel && <CancelOrder order={order} onCancel={onCancel} className="mt-3 w-full" />}
           </div>
         ))}
 
@@ -86,8 +88,9 @@ export default function OrdersPage({ userMenu, count, shops, orders, onHome, onC
         ) : past.map((order) => (
           <div key={order.id} className="mt-4 rounded-2xl border border-zinc-200 bg-white p-5">
             <p className="flex justify-between gap-3 font-bold"><span>{order.shop}</span><span>{peso(order.total)}</span></p>
-            <p className="text-sm text-zinc-500">{order.date} · {order.mode ?? "Delivery"}</p>
+            <p className="text-sm text-zinc-500">{order.date} · {order.mode ?? "Delivery"}{order.cancelled && <span className="ml-2 font-bold text-red-700">Cancelled</span>}</p>
             <p className="mt-2 text-sm">{summary(order)}</p>
+            {!order.cancelled && <div className="mt-4 border-t border-zinc-100 pt-4"><RateOrder order={order} onRate={onRate} /></div>}
             <button onClick={() => onReorder(order)} className={`${primary} mt-4 w-full`}>Reorder</button>
           </div>
         ))}

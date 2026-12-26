@@ -70,7 +70,7 @@ export default function ProfilePage({ userMenu, count, profile, onSave, onHome, 
   // Burahin ang lahat ng na-save ng app sa browser, tapos i-reload
   function deleteAccount() {
     try {
-      const keys = ["profile", "orders", "favorites", "wallet", "method", "pro", "tip", "added", "linked", "user", "cart", "address", "mode", "selected", "voucher"]
+      const keys = ["profile", "orders", "favorites", "wallet", "method", "pro", "tip", "added", "linked", "kg-user", "kg-cart", "kg-address", "kg-mode", "kg-selected", "kg-voucher", "kg-places"]
       Object.keys(localStorage)
         .filter((key) => keys.includes(key) || key.startsWith("reviews-"))
         .forEach((key) => localStorage.removeItem(key))

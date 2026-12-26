@@ -3,7 +3,7 @@ import { tags } from "../data/shops"
 import Picture, { PhotoCredits } from "./Picture"
 import Dialog from "./Dialog"
 import Reviews from "./Reviews"
-import ItemDialog from "./ItemDialog"
+import ItemDialog, { isDrinkItem } from "./ItemDialog"
 import { AddressButton } from "./UserMenu"
 import { primary, outline } from "./styles"
 
@@ -40,7 +40,7 @@ const combo = (name, items) => {
   const separate = items.reduce((sum, item) => sum + item.price, 0)
   const price = Math.round(separate * 0.9)
   const was = items.reduce((sum, item) => sum + item.was, 0)
-  return { name, price, was, image: items[0].name, text: `${items.map((item) => item.name).join(" + ")}. Save ₱${Math.floor(separate - price)} vs buying separately.` }
+  return { name, price, was, image: items[0].name, parts: items.map((item) => item.name), text: `${items.map((item) => item.name).join(" + ")}. Save ₱${Math.floor(separate - price)} vs buying separately.` }
 }
 
 function sectionsFor(shop) {
@@ -49,7 +49,7 @@ function sectionsFor(shop) {
     const groups = new Map()
     for (const [name, price, category] of shop.items) {
       if (!groups.has(category)) groups.set(category, [])
-      groups.get(category).push({ name, price: discounted(price), was: price, image: name, text: describe(name) })
+      groups.get(category).push({ name, price: discounted(price), was: price, image: name, category, text: describe(name) })
     }
     return [...groups]
   }
@@ -67,10 +67,13 @@ function sectionsFor(shop) {
 }
 
 // Hanggang 3 panghimagas, inumin, o side mula sa parehong kainan
-function extrasFor(sections, chosen) {
-  const all = sections.flatMap(([, items]) => items)
-  const side = all.filter((item, index) => item.name !== chosen.name && all.findIndex((other) => other.name === item.name) === index && (isDrink(item.name) || isSweet(item.name) || /fries|sundae|float/i.test(item.name)))
-  return side.sort((a, b) => a.price - b.price).slice(0, 3)
+function extrasFor(sections, chosen, cuisine) {
+  const all = sections.flatMap(([, items]) => items).filter((item, index, list) => !item.parts && item.name !== chosen.name && list.findIndex((other) => other.name === item.name) === index)
+  const drink = (item) => isDrinkItem(item.name, item.category, cuisine)
+  const treats = all.filter((item) => !drink(item) && /cake|muffin|donut|cookie|brownie|croissant|roll|pie|sundae|fries|flan|mamon/i.test(item.name))
+  // Sa inumin, pagkain muna ang iminumungkahi. Sa pagkain, puwede ring inumin.
+  const list = drink(chosen) && treats.length ? treats : [...treats, ...all.filter(drink)]
+  return list.sort((a, b) => a.price - b.price).slice(0, 3)
 }
 
 export default function ShopPage({ shop, banner, mode, setMode, cart, count, subtotal, baseFee, fee, serviceFee, saved, address, user, userMenu, onPickAddress, favorite, onFavorite, onAdd, onChange, onBack, onLogin, onSignup, onCart, onCheckout, onSearch, onPro }) {
@@ -328,8 +331,8 @@ export default function ShopPage({ shop, banner, mode, setMode, cart, count, sub
 
       {chosen && (
         <ItemDialog
-          item={chosen} deal={DEAL} onClose={() => setChosen(null)}
-          suggestions={extrasFor(sections, chosen)}
+          item={chosen} cuisine={shop.cuisine} deal={DEAL} onClose={() => setChosen(null)}
+          suggestions={extrasFor(sections, chosen, shop.cuisine)}
           onAdd={({ price, was, options, qty, others }) => {
             onAdd(shop, chosen.name, price, was, chosen.image, options, qty)
             others.forEach((entry) => onAdd(shop, entry.name, entry.price, entry.was, entry.image))

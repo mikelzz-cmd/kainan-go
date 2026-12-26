@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import { flushSync } from "react-dom"
 import { tags, shops } from "./data/shops"
-import { primary, input } from "./components/styles"
-import Dialog from "./components/Dialog"
 import Banner from "./components/Banner"
 import ShopPage from "./components/ShopPage"
 import CartDialog from "./components/CartDialog"
@@ -15,9 +14,12 @@ import Footer from "./components/Footer"
 import LocationPicker from "./components/LocationPicker"
 import UserMenu from "./components/UserMenu"
 import Home from "./components/Home"
-import TrackingPage, { progressOf } from "./components/TrackingPage"
+import AuthDialog from "./components/AuthDialog"
+import TrackingPage, { progressOf, stageOf } from "./components/TrackingPage"
 import Business from "./components/Business"
 import Partner from "./components/Partner"
+import BottomNav from "./components/BottomNav"
+import { readPath, writePath } from "./routes"
 
 // useState na naka-save sa browser, kaya hindi nawawala pag ni-refresh
 function useSaved(key, initial) {
@@ -31,22 +33,24 @@ function useSaved(key, initial) {
 }
 
 export default function App() {
-  const [mode, setMode] = useSaved("mode", "Delivery")
-  const [address, setAddress] = useSaved("address", "")
+  const [start] = useState(() => readPath(window.location.pathname)) // saang link binuksan
+  const [mode, setMode] = useSaved("kg-mode", "Delivery")
+  const [address, setAddress] = useSaved("kg-address", "")
+  const [allPlaces, setAllPlaces] = useSaved("kg-places", []) // naka-save na address
   const [search, setSearch] = useState("")
   const [sort, setSort] = useState("Relevance")
   const [topOnly, setTopOnly] = useState(false)
   const [voucherOnly, setVoucherOnly] = useState(false)
   const [picked, setPicked] = useState([])
-  const [items, setItems] = useSaved("cart", []) // laman ng lahat ng cart
-  const [selected, setSelected] = useSaved("selected", null) // id ng kainang iche-checkout
-  const [tracked, setTracked] = useState(null) // id ng order na sinusubaybayan
-  const [user, setUser] = useSaved("user", "") // pangalan lang, walang password
+  const [items, setItems] = useSaved("kg-cart", []) // laman ng lahat ng cart
+  const [selected, setSelected] = useSaved("kg-selected", null) // id ng kainang iche-checkout
+  const [tracked, setTracked] = useState(start.tracked) // id ng order na sinusubaybayan
+  const [user, setUser] = useSaved("kg-user", "") // pangalan lang, walang password
   const [dialog, setDialog] = useState(null) // "login" | "signup" | "cart"
-  const [voucher, setVoucher] = useSaved("voucher", "") // napiling voucher
-  const [page, setPage] = useState("home")
-  const [shopOpen, setShopOpen] = useState(null)
-  const [checkout, setCheckout] = useState(false)
+  const [voucher, setVoucher] = useSaved("kg-voucher", "") // napiling voucher
+  const [page, setPage] = useState(start.page)
+  const [shopOpen, setShopOpen] = useState(start.shop)
+  const [checkout, setCheckout] = useState(start.checkout)
   const [picking, setPicking] = useState(false)
   const [profile, setProfile] = useState(() => {
     try { return JSON.parse(localStorage.getItem("profile")) } catch { return null }
@@ -109,11 +113,11 @@ export default function App() {
 
   function login(event) {
     event.preventDefault()
-    const email = new FormData(event.currentTarget).get("email")
+    const data = Object.fromEntries(new FormData(event.currentTarget)) // hindi kinukuha ang password
+    const email = data.email
     // Gamitin ang naka-save na profile kung pareho ang email
-    const next = profile?.email === email ? profile : { first: email.split("@")[0], last: "", mobile: "", email }
-    setProfile(next)
-    setUser(next.first)
+    const next = profile?.email === email ? profile : { first: data.first?.trim() || email.split("@")[0], last: data.last?.trim() ?? "", mobile: data.mobile ?? "", email }
+    saveProfile(next) // para nandiyan pa rin ang detalye pag ni-refresh
     setDialog(null)
   }
 
@@ -158,6 +162,45 @@ export default function App() {
     setTracked(next[0].id)
     setPage("track") // confirmation at tracking
   }
+
+  function updateOrder(id, changes) {
+    const next = orders.map((entry) => (entry.id === id ? { ...entry, ...changes } : entry))
+    setOrders(next)
+    try { localStorage.setItem("orders", JSON.stringify(next)) } catch { /* naka-block ang storage */ }
+  }
+
+  function cancelOrder(id, reason) {
+    const found = orders.find((entry) => entry.id === id)
+    // Bawal na kapag niluluto na, kahit nakabukas pa ang tanong
+    if (!found || found.cancelled || stageOf(found, Date.now()).index > 0) return window.alert("Sorry, the restaurant is already preparing this order.")
+    updateOrder(id, { cancelled: true, reason })
+    if (found.payment === "wallet") setWallet(wallet + found.total)
+  }
+
+  // Lumalabas din ang rating sa reviews ng kainan (sa browser lang na ito)
+  function rateOrder(id, stars, text) {
+    const found = orders.find((entry) => entry.id === id)
+    if (!found || found.rating || !stars) return
+    updateOrder(id, { rating: { stars, text } })
+    try {
+      const key = `reviews-${found.shopId}`
+      const reviews = JSON.parse(localStorage.getItem(key)) ?? []
+      const date = new Date().toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" })
+      localStorage.setItem(key, JSON.stringify([{ name: user || "Guest", text, rating: stars, date }, ...reviews]))
+    } catch { /* naka-block ang storage */ }
+  }
+
+  // Sariling address lang ng naka-log in ang nakikita
+  const owner = user ? profile?.email : null
+  const places = owner ? allPlaces.filter((place) => place.owner === owner) : []
+
+  // Iisa lang ang Home at Work; puwedeng marami ang iba
+  function savePlace(place) {
+    const same = (old) => old.owner === owner && (old.text === place.text || (old.label === place.label && ["Home", "Work"].includes(place.label)))
+    setAllPlaces((list) => [...list.filter((old) => !same(old)), { ...place, owner, id: Date.now() }])
+  }
+
+  const removePlace = (id) => setAllPlaces((list) => list.filter((place) => place.id !== id))
 
   function reorder(order) {
     setItems([...items.filter((item) => item.shopId !== order.shopId), ...order.items])
@@ -211,30 +254,21 @@ export default function App() {
     go("track")
   }
   // Pinakabagong order na hindi pa dumarating
-  const ongoing = orders.find((entry) => progressOf(entry, Date.now()) < 1)
+  const ongoing = orders.find((entry) => !entry.cancelled && progressOf(entry, Date.now()) < 1)
 
   const dialogs = (
     <>
       {ongoing && page === "home" && !shopOpen && !checkout && (
-        <button onClick={() => track(ongoing.id)} className="fixed bottom-4 right-4 z-40 rounded-full bg-brand px-6 py-3 font-bold text-white shadow-xl hover:bg-leaf">Track your order</button>
+        <button onClick={() => track(ongoing.id)} className="fixed bottom-20 right-4 z-40 md:bottom-4 rounded-full bg-brand px-6 py-3 font-bold text-white shadow-xl hover:bg-leaf">Track your order</button>
       )}
       {voucher && page === "home" && !checkout && (
-        <p role="status" className="fixed bottom-20 left-4 right-4 z-40 mx-auto flex w-fit items-center gap-4 rounded-full bg-zinc-900 px-5 py-3 text-sm text-white shadow-xl">
+        <p role="status" className="fixed bottom-36 left-4 right-4 z-40 md:bottom-20 mx-auto flex w-fit items-center gap-4 rounded-full bg-zinc-900 px-5 py-3 text-sm text-white shadow-xl">
           Voucher {voucher} will be applied at checkout
           <button onClick={() => setVoucher("")} aria-label="Remove voucher" className="font-bold">✕</button>
         </p>
       )}
-      {picking && <LocationPicker address={address} position={null} onClose={() => setPicking(false)} onSave={(text) => { setAddress(text); setPicking(false) }} />}
-    {(dialog === "login" || dialog === "signup") && (
-      <Dialog key={dialog} title={dialog === "login" ? "Log in" : "Sign up"} onClose={close}>
-        <form onSubmit={login} className="space-y-3">
-          <input name="email" type="email" required placeholder="Email" aria-label="Email" className={input} />
-          <input type="password" required minLength={8} placeholder="Password" aria-label="Password" className={input} />
-          <button className={`${primary} w-full`}>Continue</button>
-          <p className="text-sm text-zinc-500">Demo only. No real account is created.</p>
-        </form>
-      </Dialog>
-    )}
+      {picking && <LocationPicker address={address} position={null} onClose={() => setPicking(false)} onSave={(text) => { setAddress(text); setPicking(false) }} places={places} onPick={(place) => { setAddress(place.text); setPicking(false) }} />}
+    {(dialog === "login" || dialog === "signup") && <AuthDialog onClose={close} onSubmit={login} knownEmail={profile?.email} />}
 
     {dialog === "cart" && (
       <CartDialog
@@ -246,17 +280,30 @@ export default function App() {
     </>
   )
 
-  // Isang entry sa browser history bawat screen, para gumana rin ang back ng phone
-  const view = `${page}|${shopOpen?.id ?? ""}|${checkout}`
+  const atHome = !shopOpen && !(checkout && cart.length > 0) && (page === "home" || (!user && !["partner", "business", "track"].includes(page)))
 
+  // Ang link sa address bar ay sumusunod sa kung anong screen ang nakikita
+  const protectedPage = ["pay", "pro", "orders", "vouchers", "profile"].includes(page)
+  const missingOrder = page === "track" && !orders.some((entry) => entry.id === tracked)
+  const path = writePath({
+    page: (protectedPage && !user) || missingOrder ? "home" : page,
+    shop: shopOpen,
+    checkout: checkout && cart.length > 0,
+    tracked,
+  })
+
+  // Back/forward ng browser o phone
+  const [pops, setPops] = useState(0)
+  const seenPops = useRef(-1) // -1: unang bukas, huwag magdagdag sa history
   useEffect(() => {
-    window.history.replaceState({ view: "home||false", page: "home", checkout: false }, "")
-    const restore = ({ state }) => {
-      if (!state?.view) return
-      setPage(state.page)
-      setShopOpen(shops.find((entry) => entry.id === state.shop) ?? null)
-      setCheckout(state.checkout)
+    const restore = () => {
+      const next = readPath(window.location.pathname)
+      setPage(next.page)
+      setShopOpen(next.shop)
+      setCheckout(next.checkout)
+      setTracked(next.tracked)
       setDialog(null)
+      setPops((count) => count + 1)
       window.scrollTo(0, 0)
     }
     window.addEventListener("popstate", restore)
@@ -264,10 +311,40 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (window.history.state?.view !== view) window.history.pushState({ view, page, shop: shopOpen?.id, checkout }, "")
-  }, [view])
+    const replace = pops !== seenPops.current
+    seenPops.current = pops
+    if (window.location.pathname === path) return
+    const depth = window.history.state?.depth ?? 0 // ilang page na ang dinaanan sa loob ng app
+    if (replace) window.history.replaceState({ depth }, "", path)
+    else window.history.pushState({ depth: depth + 1 }, "", path)
+  }, [path, pops])
 
-  const atHome = !shopOpen && !(checkout && cart.length > 0) && (page === "home" || (!user && !["partner", "business", "track"].includes(page)))
+  useEffect(() => {
+    const name = checkout && cart.length > 0 ? "Checkout" : shopOpen?.name ?? { pro: "KainanPro", pay: "Kainan Pay", orders: "Orders", profile: "Profile", vouchers: "Vouchers", business: "For business", partner: "Partner with us", track: "Track order" }[page]
+    document.title = name ? `${name} | KainanGo` : "KainanGo"
+  }, [page, shopOpen, checkout, cart.length])
+
+  // Kung direkta sa link pumasok, pauwi sa home ang Back (hindi palabas ng site)
+  function goBack() {
+    if (window.history.state?.depth > 0) return window.history.back()
+    if (checkout) return setCheckout(false)
+    go("home")
+  }
+
+  // Menu sa baba ng phone: wala sa restaurant, checkout at business pages (may sarili silang button)
+  const paying = checkout && cart.length > 0
+  const showNav = !shopOpen && !paying && !["partner", "business"].includes(page)
+  const tab = protectedPage && !user ? "Home" : { home: search ? "Search" : "Home", orders: "Orders", track: "Orders", profile: "Profile" }[page]
+
+  function openHome() {
+    setSearch("")
+    go("home")
+  }
+
+  function openSearch() {
+    flushSync(() => go("home")) // para lumabas muna ang search box bago i-focus
+    document.querySelector('input[type="search"]')?.focus()
+  }
 
   const screen = () => {
     if (page === "partner") return <Partner onBack={() => setPage("home")} />
@@ -290,14 +367,14 @@ export default function App() {
       <>
         <OrdersPage
           userMenu={userMenu} count={count} shops={shops} orders={orders} onHome={() => setPage("home")} onCart={() => setDialog("cart")}
-          onTrack={track} onReorder={(order) => { setPage("home"); reorder(order) }} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }}
+          onTrack={track} onCancel={cancelOrder} onRate={rateOrder} onReorder={(order) => { setPage("home"); reorder(order) }} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }}
         />
         {dialogs}
       </>
     )
     if (page === "profile" && user && !shopOpen && !checkout) return (
       <>
-        <ProfilePage userMenu={userMenu} count={count} profile={profile} onSave={saveProfile} onHome={() => setPage("home")} onCart={() => setDialog("cart")}
+        <ProfilePage userMenu={userMenu} count={count} profile={profile ?? { first: user, last: "", mobile: "", email: "" }} onSave={saveProfile} onHome={() => setPage("home")} onCart={() => setDialog("cart")}
           shops={shops} onOpenShop={(shop) => { setPage("home"); setShopOpen(shop) }} wallet={wallet} method={method} onPay={() => go("pay")} footer={footer} />
         {dialogs}
       </>
@@ -315,7 +392,7 @@ export default function App() {
     const currentShop = current && shops.find((entry) => entry.id === current.shopId)
     if (page === "track" && currentShop && !shopOpen && !checkout) return (
       <>
-        <TrackingPage order={current} shop={currentShop} userMenu={userMenu} onHome={() => go("home")} onOrders={user ? () => go("orders") : null} />
+        <TrackingPage order={current} shop={currentShop} onCancel={cancelOrder} onRate={rateOrder} userMenu={userMenu} onHome={() => go("home")} onOrders={user ? () => go("orders") : null} />
         {dialogs}
       </>
     )
@@ -325,10 +402,10 @@ export default function App() {
       return (
         <Checkout
           shop={shop} cart={cart} mode={mode} subtotal={subtotal} baseFee={baseFee} fee={fee} serviceFee={serviceFee} saved={saved}
-          address={address} setAddress={setAddress} onChange={change}
+          address={address} setAddress={setAddress} onChange={change} places={places} onSavePlace={owner ? savePlace : null} onRemovePlace={removePlace}
           onBack={() => setCheckout(false)}
           onAddMore={() => { setCheckout(false); setShopOpen(shop) }}
-          onPlaceOrder={placeOrder} pro={pro} wallet={wallet} method={method || "cod"} setMethod={setMethod}
+          onPlaceOrder={placeOrder} profile={user ? profile : null} onSaveProfile={user ? saveProfile : null} pro={pro} wallet={wallet} method={method || "cod"} setMethod={setMethod}
           voucher={voucher} setVoucher={setVoucher} vouchers={myVouchers(pro)} discount={discountOf(myVouchers(pro).find((entry) => entry.code === voucher), { subtotal, fee, delivery: mode === "Delivery", shopName: shop.name })}
         />
       )
@@ -367,8 +444,14 @@ export default function App() {
   return (
     <>
       {screen()}
+      {showNav && (
+        <>
+          <div className="h-16 md:hidden" />
+          <BottomNav active={tab} onBack={atHome ? null : goBack} onHome={openHome} onSearch={openSearch} onOrders={() => go("orders")} onProfile={() => go("profile")} />
+        </>
+      )}
       {!atHome && (
-        <button onClick={() => window.history.back()} className={`fixed left-4 z-40 flex items-center gap-2 rounded-full bg-zinc-900 py-3 pl-4 pr-5 font-bold text-white shadow-xl ring-1 ring-white/20 hover:bg-zinc-700 ${shopOpen && !checkout && cart.length > 0 ? "bottom-24 lg:bottom-4" : "bottom-4"}`}>
+        <button onClick={goBack} className={`fixed left-4 z-40 ${showNav || paying ? "hidden md:flex" : "flex"} items-center gap-2 rounded-full bg-zinc-900 py-3 pl-4 pr-5 font-bold text-white shadow-xl ring-1 ring-white/20 hover:bg-zinc-700 ${shopOpen && !checkout && cart.length > 0 ? "bottom-24 lg:bottom-4" : "bottom-4"}`}>
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
           Back
         </button>

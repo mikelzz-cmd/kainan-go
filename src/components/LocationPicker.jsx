@@ -8,7 +8,7 @@ import { primary, input } from "./styles"
 const api = "https://nominatim.openstreetmap.org"
 const fallback = [14.6344, 121.0353] // Timog Ave, Quezon City
 
-export default function LocationPicker({ address, position, onClose, onSave }) {
+export default function LocationPicker({ address, position, onClose, onSave, places = [], onPick }) {
   const dialog = useRef(null)
   const box = useRef(null)
   const map = useRef(null)
@@ -84,6 +84,16 @@ export default function LocationPicker({ address, position, onClose, onSave }) {
           <button onClick={onClose} aria-label="Close" className="text-3xl leading-none">×</button>
         </div>
         <p className="mt-2 text-zinc-600">Move the map so the pin is on your door. This helps the rider find you.</p>
+
+        {places.length > 0 && (
+          <div className="mt-4 flex flex-wrap gap-2">
+            {places.map((place) => (
+              <button type="button" key={place.id} onClick={() => onPick(place)} title={place.text} className="max-w-full truncate rounded-full border border-zinc-300 px-4 py-2 text-sm hover:border-brand hover:bg-tint">
+                <b>{place.label}</b> <span className="text-zinc-500">{place.text.split(",")[0]}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
         <form onSubmit={(e) => { e.preventDefault(); search() }} className="mt-4 flex gap-2">
           <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Enter your address" aria-label="Enter your address" className={input} />
